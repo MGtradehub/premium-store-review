@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f8f7f3">
+  <title>Admin Dashboard | Premium Store</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg: #f8f7f3;
+      --white: #ffffff;
+      --dark: #191919;
+      --muted: #77746e;
+      --gold: #b49355;
+      --gold-light: #eee5d3;
+      --border: #e9e5dc;
+      --green: #287a50;
+      --red: #b94c4c;
+      --shadow: 0 12px 35px rgba(30, 25, 15, .055);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background: var(--bg);
+      color: var(--dark);
+    }
+
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .hidden { display: none !important; }
+
+    .login-screen {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 22px;
+      background: radial-gradient(circle at top right, #eee5d3 0, transparent 38%), var(--bg);
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 430px;
+      background: white;
+      padding: 42px;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      animation: appear .5s ease;
+    }
+
+    .brand {
+      font-family: 'Playfair Display', serif;
+      font-size: 27px;
+      letter-spacing: 1px;
+      text-align: center;
+    }
+
+    .brand span { color: var(--gold); }
+
+    .login-subtitle {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      margin: 9px 0 30px;
+    }
+
+    .login-card h2 { font-size: 21px; margin-bottom: 7px; }
+    .login-card .description { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+
+    .field { margin-bottom: 17px; }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .field input, .field select, .field textarea {
+      width: 100%;
+      padding: 13px 14px;
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 9px;
+      outline: none;
+      color: var(--dark);
+      transition: .2s;
+    }
+
+    .field input:focus, .field select:focus, .field textarea:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(180, 147, 85, .12);
+    }
+
+    .primary-btn {
+      background: var(--dark);
+      color: white;
+      border: none;
+      border-radius: 9px;
+      padding: 13px 20px;
+      font-weight: 700;
+      transition: .25s;
+    }
+
+    .primary-btn:hover { background: var(--gold); transform: translateY(-2px); }
+    .login-card .primary-btn { width: 100%; margin-top: 5px; }
+
+    .message {
+      font-size: 13px;
+      margin-top: 13px;
+      min-height: 18px;
+      color: var(--red);
+    }
+
+    .login-footer { text-align: center; margin-top: 25px; font-size: 12px; color: var(--muted); }
+
+    .topbar {
+      background: var(--white);
+      border-bottom: 1px solid var(--border);
+      padding: 17px 5%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .topbar .brand { font-size: 23px; text-align: left; }
+    .topbar-right { display: flex; align-items: center; gap: 15px; }
+    .admin-label { font-size: 12px; color: var(--muted); }
+
+    .logout-btn {
+      border: 1px solid var(--border);
+      background: white;
+      padding: 9px 15px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      transition: .2s;
+    }
+
+    .logout-btn:hover { background: var(--dark); color: white; }
+
+    .dashboard { max-width: 1450px; margin: auto; padding: 38px 5% 70px; }
+
+    .welcome {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+      margin-bottom: 27px;
+    }
+
+    .welcome h1 {
+      font-family: 'Playfair Display', serif;
+      font-size: clamp(27px, 4vw, 37px);
+      font-weight: 600;
+    }
+
+    .welcome p { color: var(--muted); font-size: 13px; margin-top: 7px; }
+
+    .eyebrow {
+      color: var(--gold);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    .view-site {
+      text-decoration: none;
+      color: var(--dark);
+      font-size: 12px;
+      font-weight: 700;
+      border-bottom: 1px solid var(--gold);
+      padding-bottom: 4px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 17px;
+      margin-bottom: 30px;
+    }
+
+    .stat-card {
+      background: white;
+      border: 1px solid var(--border);
+      padding: 22px;
+      border-radius: 13px;
+      box-shadow: var(--shadow);
+      transition: .25s;
+    }
+
+    .stat-card:hover { transform: translateY(-4px); }
+
+    .stat-icon {
+      width: 37px;
+      height: 37px;
+      display: grid;
+      place-items: center;
+      background: var(--gold-light);
+      color: #8c6b32;
+      border-radius: 10px;
+      font-size: 17px;
+      margin-bottom: 17px;
+    }
+
+    .stat-card p { color: var(--muted); font-size: 12px; }
+    .stat-card h2 { font-size: 27px; margin-top: 6px; font-weight: 700; }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+      overflow-x: auto;
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      padding: 13px 19px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      white-space: nowrap;
+      border-bottom: 2px solid transparent;
+      transition: .2s;
+    }
+
+    .tab-btn.active { color: var(--dark); border-color: var(--gold); }
+
+    .panel {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 25px;
+      box-shadow: var(--shadow);
+      margin-bottom: 23px;
+    }
+
+    .panel-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .panel-heading h2 {
+      font-family: 'Playfair Display', serif;
+      font-size: 22px;
+      font-weight: 600;
+    }
+
+    .panel-heading p { color: var(--muted); font-size: 12px; margin-top: 5px; }
+
+    .product-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0 18px;
+    }
+
+    .field.full { grid-column: 1 / -1; }
+    textarea { resize: vertical; min-height: 90px; }
+
+    .form-actions { display: flex; gap: 10px; align-items: center; }
+
+    .secondary-btn {
+      background: white;
+      color: var(--dark);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px 18px;
+      font-weight: 700;
+    }
+
+    .secondary-btn:hover { border-color: var(--gold); }
+
+    /* IMAGE UPLOAD */
+
+    .upload-box {
+      border: 1px dashed #cfc5b1;
+      background: #faf9f6;
+      padding: 20px;
+      border-radius: 12px;
+    }
+
+    .upload-box input[type="file"] {
+      background: white;
+      cursor: pointer;
+    }
+
+    .upload-help {
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 9px;
+      line-height: 1.6;
+    }
+
+    .image-preview-box {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      flex-wrap: wrap;
+    }
+
+    .image-preview {
+      width: 125px;
+      height: 125px;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: white;
+    }
+
+    .image-upload-status {
+      color: var(--muted);
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .table-wrap { overflow-x: auto; }
+
+    table { width: 100%; border-collapse: collapse; min-width: 650px; }
+
+    th {
+      text-align: left;
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .7px;
+      padding: 13px;
+      background: #faf9f6;
+    }
+
+    td { padding: 15px 13px; border-bottom: 1px solid #f0eee8; font-size: 12px; }
+
+    .edit, .delete {
+      padding: 7px 11px;
+      border-radius: 6px;
+      border: none;
+      font-size: 11px;
+      font-weight: 700;
+      margin-right: 5px;
+    }
+
+    .edit { background: var(--gold-light); color: #775c2d; }
+    .delete { background: #fbeaea; color: var(--red); }
+
+    .orders-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .order-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 19px;
+      background: white;
+      transition: .2s;
+    }
+
+    .order-card:hover { border-color: #d5c39e; }
+
+    .order-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 13px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .order-top h3 { font-size: 16px; }
+    .order-top span { color: var(--muted); font-size: 10px; text-align: right; }
+
+    .order-card > p {
+      font-size: 12px;
+      margin: 8px 0;
+      color: #555;
+      overflow-wrap: anywhere;
+    }
+
+    .order-items { background: #faf9f6; border-radius: 8px; padding: 12px; margin: 14px 0; }
+    .order-items strong { font-size: 12px; }
+    .order-items p { font-size: 11px; color: var(--muted); margin-top: 8px; }
+    .order-total { font-size: 18px; margin: 13px 0; }
+
+    .order-status {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: white;
+      margin: 7px 0 10px;
+    }
+
+    .order-update { width: 100%; }
+
+    .refresh-btn {
+      border: 1px solid var(--border);
+      background: white;
+      padding: 9px 13px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .refresh-btn:hover { border-color: var(--gold); }
+
+    .empty-state { padding: 35px 15px; text-align: center; color: var(--muted); font-size: 13px; }
+    .success-text { color: var(--green) !important; }
+
+    @keyframes appear {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 900px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .orders-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 600px) {
+      .login-card { padding: 29px 23px; }
+      .topbar { padding: 14px 5%; }
+      .topbar .brand { font-size: 19px; }
+      .admin-label { display: none; }
+      .dashboard { padding: 27px 4% 50px; }
+      .welcome { align-items: flex-start; }
+      .stats-grid { gap: 10px; }
+      .stat-card { padding: 15px; }
+      .stat-card h2 { font-size: 23px; }
+      .panel { padding: 17px; }
+      .product-form-grid { grid-template-columns: 1fr; }
+      .field.full { grid-column: auto; }
+      .panel-heading h2 { font-size: 19px; }
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- ADMIN LOGIN -->
+  <section class="login-screen" id="loginScreen">
+    <div class="login-card">
+      <div class="brand">PREMIUM <span>STORE</span></div>
+      <p class="login-subtitle">PRIVATE ADMINISTRATION PANEL</p>
+
+      <h2>Welcome Back</h2>
+      <p class="description">Login to manage your store.</p>
+
+      <form id="loginForm">
+        <div class="field">
+          <label for="adminUsername">Admin Username</label>
+          <input id="adminUsername" type="text" autocomplete="username" placeholder="Enter username" required>
+        </div>
+
+        <div class="field">
+          <label for="adminPassword">Admin Password</label>
+          <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Enter password" required>
+        </div>
+
+        <button class="primary-btn" id="loginButton" type="submit">Login to Dashboard</button>
+        <p class="message" id="loginMessage" role="alert"></p>
+      </form>
+
+      <div class="login-footer">Authorized access only · Premium Store</div>
+    </div>
+  </section>
+
+  <!-- ADMIN DASHBOARD -->
+  <div id="dashboardScreen" class="hidden">
+
+    <header class="topbar">
+      <div class="brand">PREMIUM <span>STORE</span></div>
+
+      <div class="topbar-right">
+        <span class="admin-label">Administrator</span>
+        <button class="logout-btn" id="logoutButton">Logout ↗</button>
+      </div>
+    </header>
+
+    <main class="dashboard">
+
+      <section class="welcome">
+        <div>
+          <div class="eyebrow">STORE MANAGEMENT</div>
+          <h1>Dashboard Overview</h1>
+          <p>Manage products, orders and your store.</p>
+        </div>
+
+        <a href="/" class="view-site">View Website ↗</a>
+      </section>
+
+      <!-- STATISTICS -->
+      <section class="stats-grid">
+        <article class="stat-card">
+          <div class="stat-icon">▦</div>
+          <p>Total Products</p>
+          <h2 id="totalProducts">—</h2>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-icon">▤</div>
+          <p>Total Orders</p>
+          <h2 id="totalOrders">—</h2>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-icon">₹</div>
+          <p>Order Revenue</p>
+          <h2 id="totalRevenue">—</h2>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-icon">◷</div>
+          <p>Pending Orders</p>
+          <h2 id="pendingOrders">—</h2>
+        </article>
+      </section>
+
+      <!-- TABS -->
+      <nav class="tabs">
+        <button class="tab-btn active" id="productsTab">Products</button>
+        <button class="tab-btn" id="ordersTab">Customer Orders</button>
+      </nav>
+
+      <!-- PRODUCTS SECTION -->
+      <section id="productsSection">
+
+        <div class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2 id="formTitle">Add New Product</h2>
+              <p>Add or update products in your store.</p>
+            </div>
+          </div>
+
+          <form id="productForm">
+            <div class="product-form-grid">
+
+              <div class="field">
+                <label for="name">Product Name</label>
+                <input id="name" type="text" maxlength="150" placeholder="Enter product name" required>
+              </div>
+
+              <div class="field">
+                <label for="category">Category</label>
+                <select id="category" required>
+                  <option value="">Select Category</option>
+                  <option>Fashion & Clothing</option>
+                  <option>Accessories</option>
+                  <option>Electronics & Gadgets</option>
+                  <option>Home & Living</option>
+                  <option>Beauty & Personal Care</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="price">Price (₹)</label>
+                <input id="price" type="number" min="0.01" step="0.01" placeholder="Enter price" required>
+              </div>
+
+              <div class="field">
+                <label for="stock">Available Stock</label>
+                <input id="stock" type="number" min="0" step="1" value="1" required>
+              </div>
+
+              <!-- PRODUCT IMAGE UPLOAD -->
+              <div class="field full">
+                <label for="imageFile">Upload Product Image</label>
+
+                <div class="upload-box">
+                  <input
+                    id="imageFile"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                  >
+
+                  <p class="upload-help">
+                    Supported formats: JPG, PNG and WEBP.<br>
+                    Maximum image size: 5 MB.
+                  </p>
+
+                  <div id="imagePreviewBox" class="image-preview-box hidden">
+                    <img
+                      id="imagePreview"
+                      class="image-preview"
+                      src=""
+                      alt="Product image preview"
+                    >
+
+                    <p id="imageUploadStatus" class="image-upload-status">
+                      Image preview
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Uploaded image URL is stored here -->
+                <input id="image" type="hidden" value="">
+              </div>
+
+              <div class="field full">
+                <label for="description">Product Description</label>
+                <textarea id="description" placeholder="Write product details..."></textarea>
+              </div>
+
+            </div>
+
+            <div class="form-actions">
+              <button class="primary-btn" id="saveButton" type="submit">Add Product</button>
+
+              <button class="secondary-btn" id="cancelButton" type="button" hidden>
+                Cancel
+              </button>
+            </div>
+
+            <p class="message" id="message" role="status"></p>
+          </form>
+        </div>
+
+        <!-- PRODUCT INVENTORY -->
+        <div class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Product Inventory</h2>
+              <p>View and manage your listed products.</p>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Category</th>
+                  <th>Price</th>
+                  <th>Stock</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+
+              <tbody id="productList">
+                <tr><td colspan="5">Loading products...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ORDERS SECTION -->
+      <section id="ordersSection" class="hidden">
+        <div class="panel">
+
+          <div class="panel-heading">
+            <div>
+              <h2>Customer Orders</h2>
+              <p>Review orders and manage delivery status.</p>
+            </div>
+
+            <button class="refresh-btn" id="refreshOrders">↻ Refresh</button>
+          </div>
+
+          <p class="message" id="orderMessage" role="status"></p>
+
+          <div class="orders-grid" id="ordersList">
+            <div class="empty-state">Open this section to load orders.</div>
+          </div>
+
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="admin.js"></script>
+</body>
+</html>

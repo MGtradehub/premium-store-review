@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f8f7f3">
+  <meta name="description" content="Discover fashion, technology, lifestyle and more at Premium Store.">
+
+  <title>Premium Store | Discover More. Shop Better.</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+  <!-- NAVBAR -->
+  <header class="navbar">
+
+    <a href="/" class="logo">PREMIUM<span>STORE.</span></a>
+
+    <nav aria-label="Main navigation">
+      <a href="#home">Home</a>
+      <a href="#categories">Categories</a>
+      <a href="#products">Shop</a>
+      <a href="#myOrders">My Orders</a>
+      <a href="admin.html">Admin</a>
+    </nav>
+
+    <div class="account-nav">
+
+      <button class="shop-btn" id="accountButton" type="button">
+        My Account
+      </button>
+
+      <button class="shop-btn" id="openCart" type="button">
+        My Cart (<span id="cartCount">0</span>)
+      </button>
+
+    </div>
+
+  </header>
+
+  <main>
+
+    <!-- HERO SECTION -->
+    <section class="hero" id="home">
+
+      <div class="hero-content">
+
+        <p class="eyebrow">THE PREMIUM SHOPPING EXPERIENCE</p>
+
+        <h1>
+          Everything you love.
+          <br>
+          <span>One destination.</span>
+        </h1>
+
+        <p>
+          Discover carefully selected fashion, technology,
+          lifestyle essentials and more — all in one place.
+        </p>
+
+        <div class="hero-actions">
+          <a href="#products" class="hero-btn">Explore Collection</a>
+        </div>
+
+        <div class="hero-note">
+          <span class="hero-note-line"></span>
+          <span>DISCOVER YOUR NEXT FAVOURITE</span>
+        </div>
+
+      </div>
+
+      <div class="hero-visual">
+
+        <div class="hero-image-frame">
+          <img
+            src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=1000&auto=format&fit=crop&q=85"
+            alt="Premium shopping and fashion collection"
+            fetchpriority="high"
+          >
+        </div>
+
+        <div class="hero-image-label">
+          <span>CURATED COLLECTION</span>
+          <strong>01 — 05</strong>
+        </div>
+
+      </div>
+
+      <div class="hero-decoration"></div>
+
+    </section>
+
+    <!-- STORE HIGHLIGHTS -->
+    <section class="store-highlights" aria-label="Store highlights">
+
+      <div class="highlight-item">
+        <span class="highlight-number">01</span>
+        <span>Multiple Categories</span>
+      </div>
+
+      <div class="highlight-item">
+        <span class="highlight-number">02</span>
+        <span>Curated Products</span>
+      </div>
+
+      <div class="highlight-item">
+        <span class="highlight-number">03</span>
+        <span>Easy Shopping</span>
+      </div>
+
+    </section>
+
+    <!-- CATEGORIES -->
+    <section class="categories section" id="categories">
+
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">EXPLORE OUR WORLD</p>
+          <h2>Shop by Category</h2>
+
+          <p class="section-subtitle">
+            Find something you'll love, whatever you're looking for.
+          </p>
+        </div>
+      </div>
+
+      <div class="category-list" id="categoryList"></div>
+
+    </section>
+
+    <!-- PRODUCTS -->
+    <section class="products section" id="products">
+
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">OUR SELECTION</p>
+          <h2>Discover Products</h2>
+
+          <p class="section-subtitle">
+            Explore our collection of everyday favourites.
+          </p>
+        </div>
+
+        <span id="productCount">Loading...</span>
+      </div>
+
+      <div id="statusMessage" class="status-message">
+        Loading products...
+      </div>
+
+      <div class="product-grid" id="productGrid"></div>
+
+    </section>
+
+    <!-- CUSTOMER ACCOUNT -->
+    <section class="section customer-account-section" id="customerAccount">
+
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">YOUR PERSONAL SPACE</p>
+          <h2>My Account</h2>
+
+          <p class="section-subtitle">
+            Sign in to manage your purchases and orders.
+          </p>
+        </div>
+      </div>
+
+      <!-- LOGIN AND SIGNUP -->
+      <div class="account-auth-box" id="accountAuthBox">
+
+        <div class="account-auth-tabs">
+
+          <button
+            type="button"
+            class="account-tab active"
+            id="loginTab"
+          >
+            Login
+          </button>
+
+          <button
+            type="button"
+            class="account-tab"
+            id="signupTab"
+          >
+            Create Account
+          </button>
+
+        </div>
+
+        <!-- LOGIN FORM -->
+        <form id="loginForm" class="account-form">
+
+          <h3>Welcome Back</h3>
+
+          <p>Login to access your orders and account.</p>
+
+          <label for="loginPhone">Mobile Number</label>
+
+          <input
+            type="tel"
+            id="loginPhone"
+            placeholder="Enter registered mobile number"
+            maxlength="10"
+            pattern="[0-9]{10}"
+            inputmode="numeric"
+            autocomplete="tel"
+            required
+          >
+
+          <label for="loginPassword">Password</label>
+
+          <input
+            type="password"
+            id="loginPassword"
+            placeholder="Enter your password"
+            minlength="8"
+            autocomplete="current-password"
+            required
+          >
+
+          <button type="submit" id="loginSubmit">
+            Login to Account
+          </button>
+
+        </form>
+
+        <!-- SIGNUP FORM -->
+        <form id="signupForm" class="account-form" hidden>
+
+          <h3>Create Your Account</h3>
+
+          <p>Join us for a better shopping experience.</p>
+
+          <label for="signupName">Full Name</label>
+
+          <input
+            type="text"
+            id="signupName"
+            placeholder="Enter your full name"
+            maxlength="80"
+            autocomplete="name"
+            required
+          >
+
+          <label for="signupPhone">Mobile Number</label>
+
+          <input
+            type="tel"
+            id="signupPhone"
+            placeholder="Enter 10-digit mobile number"
+            maxlength="10"
+            pattern="[0-9]{10}"
+            inputmode="numeric"
+            autocomplete="tel"
+            required
+          >
+
+          <label for="signupPassword">Create Password</label>
+
+          <input
+            type="password"
+            id="signupPassword"
+            placeholder="Minimum 8 characters"
+            minlength="8"
+            maxlength="128"
+            autocomplete="new-password"
+            required
+          >
+
+          <label for="signupConfirmPassword">Confirm Password</label>
+
+          <input
+            type="password"
+            id="signupConfirmPassword"
+            placeholder="Re-enter your password"
+            minlength="8"
+            maxlength="128"
+            autocomplete="new-password"
+            required
+          >
+
+          <button type="submit" id="signupSubmit">
+            Create Account
+          </button>
+
+        </form>
+
+        <p id="accountAuthMessage" aria-live="polite"></p>
+
+      </div>
+
+      <!-- LOGGED IN ACCOUNT -->
+      <div class="account-dashboard" id="accountDashboard" hidden>
+
+        <div class="account-welcome">
+
+          <div>
+            <p class="eyebrow">WELCOME BACK</p>
+            <h3 id="accountCustomerName">Customer</h3>
+            <p id="accountCustomerPhone"></p>
+          </div>
+
+          <button
+            type="button"
+            class="logout-btn"
+            id="logoutButton"
+          >
+            Logout
+          </button>
+
+        </div>
+
+        <div class="account-dashboard-links">
+
+          <a href="#myOrders" class="account-dashboard-link">
+            <span>My Orders</span>
+            <span>View all purchases →</span>
+          </a>
+
+          <a href="#products" class="account-dashboard-link">
+            <span>Continue Shopping</span>
+            <span>Explore products →</span>
+          </a>
+
+        </div>
+
+      </div>
+
+    </section>
+
+    <!-- MY ORDERS -->
+    <section class="section my-orders-section" id="myOrders">
+
+      <div class="section-heading">
+
+        <div>
+          <p class="eyebrow">YOUR PURCHASE HISTORY</p>
+          <h2>My Orders</h2>
+
+          <p class="section-subtitle">
+            All your purchases in one place.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          class="shop-btn"
+          id="refreshOrders"
+          hidden
+        >
+          Refresh
+        </button>
+
+      </div>
+
+      <div class="my-orders-container" id="myOrdersContainer">
+
+        <div class="orders-login-message">
+          <h3>Your Orders Await</h3>
+
+          <p>
+            Please login to see your previous purchases
+            and track your orders.
+          </p>
+
+          <button
+            type="button"
+            class="shop-btn"
+            id="ordersLoginButton"
+          >
+            Login to View Orders
+          </button>
+
+        </div>
+
+      </div>
+
+    </section>
+
+    <!-- EXISTING TRACK ORDER -->
+    <section class="section tracking-section" id="trackOrder">
+
+      <div class="section-heading">
+
+        <div>
+          <p class="eyebrow">ORDER UPDATES</p>
+          <h2>Track Your Order</h2>
+
+          <p class="section-subtitle">
+            Check the latest status of your purchase.
+          </p>
+        </div>
+
+      </div>
+
+      <div class="tracking-box">
+
+        <form id="trackOrderForm">
+
+          <label for="trackOrderId">Order ID</label>
+
+          <input
+            type="number"
+            id="trackOrderId"
+            placeholder="Enter your Order ID"
+            min="1"
+            required
+          >
+
+          <label for="trackPhone">Registered Mobile Number</label>
+
+          <input
+            type="tel"
+            id="trackPhone"
+            placeholder="Enter your 10-digit mobile number"
+            pattern="[0-9]{10}"
+            maxlength="10"
+            inputmode="numeric"
+            required
+          >
+
+          <button type="submit" id="trackOrderBtn">
+            Track Order
+          </button>
+
+        </form>
+
+        <p id="trackOrderMessage" aria-live="polite"></p>
+
+        <div id="trackingResult" aria-live="polite"></div>
+
+      </div>
+
+    </section>
+
+    <!-- CART -->
+    <section class="section cart-section" id="cartSection">
+
+      <div class="section-heading">
+
+        <div>
+          <p class="eyebrow">YOUR SELECTION</p>
+          <h2>Shopping Cart</h2>
+
+          <p class="section-subtitle">
+            Review your selected products before checkout.
+          </p>
+        </div>
+
+      </div>
+
+      <div id="cartItems"></div>
+
+      <h3 id="cartTotal">Total: ₹0</h3>
+
+      <div class="checkout-box">
+
+        <h2>Checkout</h2>
+
+        <p>
+          Enter your delivery details to place your order.
+        </p>
+
+        <form id="checkoutForm">
+
+          <input
+            type="text"
+            id="customerName"
+            placeholder="Full Name"
+            autocomplete="name"
+            required
+          >
+
+          <input
+            type="tel"
+            id="customerPhone"
+            pattern="[0-9]{10}"
+            maxlength="10"
+            placeholder="10-digit Mobile Number"
+            autocomplete="tel"
+            required
+          >
+
+          <textarea
+            id="customerAddress"
+            placeholder="Complete Delivery Address"
+            autocomplete="street-address"
+            required
+          ></textarea>
+
+          <button type="submit" id="placeOrder">
+            Place COD Order
+          </button>
+
+        </form>
+
+        <p id="orderMessage" aria-live="polite"></p>
+
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer>
+
+    <a href="/" class="logo">PREMIUM<span>STORE.</span></a>
+
+    <p>Quality finds. One destination.</p>
+
+    <p>© 2026 Premium Store. All rights reserved.</p>
+
+  </footer>
+
+  <script src="script.js"></script>
+
+</body>
+</html>
