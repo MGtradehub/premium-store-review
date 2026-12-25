@@ -1,51 +1,43 @@
 require("dotenv").config();
 
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 const express = require("express");
-const db = require("./database");
-const crypto = require("crypto");
-const path = require("path");
-const fs = require("fs");
 const multer = require("multer");
-
-const app = express();
-const PORT = process.env.PORT || 3000;
-
-app.use(express.json({ limit: "100kb" }));
-app.use(express.urlencoded({ extended: true, limit: "100kb" }));
-
-const categories = [
-  "Fashion & Clothing",
-  "Accessories",
-  "Electronics & Gadgets",
-  "Home & Living",
-  "Beauty & Personal Care"
-];
-
-const allowedStatuses = [
-  "Pending",
-  "Confirmed",
-  "Shipped",
-  "Delivered",
-  "Cancelled"
-];
+const rateLimit = require("express-rate-limit").rateLimit;
+const database = require("./database");
+const { calculateOrderTotal } = require("./lib/money");
+const {
+  allowedStatuses,
+  positiveId,
+  validateCheckout,
+  validateProduct
+} = require("./lib/validation");
 
 const SESSION_DAYS = 30;
 const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
-
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-
-if (
-  !ADMIN_USERNAME ||
-  !ADMIN_PASSWORD ||
-  ADMIN_PASSWORD === "YahanApnaStrongPasswordLikho"
-) {
-  throw new Error("Set a real ADMIN_USERNAME and ADMIN_PASSWORD in .env");
-}
-
-// ==============================
-// SECURITY HELPERS
-// ==============================
+const PORT = Number(process.env.PORT) || 3000;
+const websiteFiles = new Set([
+  "/",
+  "/index.html",
+  "/admin.html",
+  "/style.css",
+  "/script.js",
+  "/admin.js"
+]);
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter(request, file, callback) {
+    const acceptedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    if (!acceptedTypes.has(file.mimetype)) {
+      callback(new Error("Only JPG, PNG and WEBP images are allowed."));
+      return;
+    }
+    callback(null, true);
+  }
+});
 
 function hashToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -56,30 +48,25 @@ function hashPassword(password, salt) {
 }
 
 function verifyPassword(password, salt, storedHash) {
+  if (typeof salt !== "string" || typeof storedHash !== "string") return false;
   const hash = Buffer.from(hashPassword(password, salt), "hex");
   const stored = Buffer.from(storedHash, "hex");
-
-  return hash.length === stored.length &&
-    crypto.timingSafeEqual(hash, stored);
+  return hash.length === stored.length && crypto.timingSafeEqual(hash, stored);
 }
 
-function safeEqual(a, b) {
-  const first = crypto.createHash("sha256").update(String(a)).digest();
-  const second = crypto.createHash("sha256").update(String(b)).digest();
-
+function safeEqual(firstValue, secondValue) {
+  const first = crypto.createHash("sha256").update(String(firstValue)).digest();
+  const second = crypto.createHash("sha256").update(String(secondValue)).digest();
   return crypto.timingSafeEqual(first, second);
 }
 
-function getCookie(req, name) {
-  const cookies = req.headers.cookie || "";
-
+function getCookie(request, name) {
+  const cookies = request.headers.cookie || "";
   const cookie = cookies
     .split(";")
-    .map(item => item.trim())
-    .find(item => item.startsWith(name + "="));
-
+    .map(value => value.trim())
+    .find(value => value.startsWith(`${name}=`));
   if (!cookie) return null;
-
   try {
     return decodeURIComponent(cookie.substring(name.length + 1));
   } catch {
@@ -87,19 +74,17 @@ function getCookie(req, name) {
   }
 }
 
-function setCookie(res, name, token) {
+function setCookie(response, name, token) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-
-  res.append(
+  response.append(
     "Set-Cookie",
     `${name}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`
   );
 }
 
-function clearCookie(res, name) {
+function clearCookie(response, name) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-
-  res.append(
+  response.append(
     "Set-Cookie",
     `${name}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
   );
@@ -109,878 +94,667 @@ function createToken() {
   return crypto.randomBytes(32).toString("hex");
 }
 
-// ==============================
-// PRODUCT IMAGE UPLOAD SETUP
-// ==============================
-
-const uploadDir = path.join(__dirname, "uploads");
-
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
+async function rollbackQuietly(client) {
+  try {
+    await client.query("ROLLBACK");
+  } catch (error) {
+    console.error("Transaction rollback failed:", error.message);
+  }
 }
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadDir);
-  },
+function imageContentType(extension) {
+  return {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp"
+  }[extension.toLowerCase()] || "application/octet-stream";
+}
 
-  filename: (req, file, cb) => {
-    const extensions = {
+function encodeStoragePath(storagePath) {
+  return storagePath.split("/").map(encodeURIComponent).join("/");
+}
+
+function createApp(options = {}) {
+  const db = options.database || database;
+  const adminUsername = options.adminUsername ?? process.env.ADMIN_USERNAME ?? "";
+  const adminPassword = options.adminPassword ?? process.env.ADMIN_PASSWORD ?? "";
+  const uploadDir = path.resolve(
+    options.uploadDir || process.env.UPLOAD_DIR || path.join(__dirname, "uploads")
+  );
+  const storageConfig = options.storageConfig || {
+    url: process.env.SUPABASE_URL || "",
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+    bucket: process.env.SUPABASE_STORAGE_BUCKET || "product-images"
+  };
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  fs.mkdirSync(uploadDir, { recursive: true });
+
+  const app = express();
+  app.disable("x-powered-by");
+  if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
+
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { success: false, error: "Too many attempts. Please try again later." }
+  });
+  const orderLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { success: false, error: "Too many checkout attempts. Please try again later." }
+  });
+
+  app.use((request, response, next) => {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    response.setHeader("X-Frame-Options", "DENY");
+    response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    next();
+  });
+  app.use(express.json({ limit: "100kb" }));
+  app.use(express.urlencoded({ extended: false, limit: "100kb" }));
+
+  async function requireCustomer(request, response, next) {
+    const token = getCookie(request, "customer_session");
+    if (!token) {
+      return response.status(401).json({ success: false, error: "Please login to continue." });
+    }
+
+    try {
+      const result = await db.query(
+        `SELECT c.id, c.name, c.phone, s.id AS session_id
+         FROM customer_sessions s
+         JOIN customers c ON c.id = s.customer_id
+         WHERE s.token_hash = $1 AND s.expires_at > $2
+         LIMIT 1`,
+        [hashToken(token), Date.now()]
+      );
+      const session = result.rows[0];
+      if (!session) {
+        return response.status(401).json({
+          success: false,
+          error: "Your session has expired. Please login again."
+        });
+      }
+      request.customer = {
+        id: session.id,
+        name: session.name,
+        phone: session.phone
+      };
+      request.sessionId = session.session_id;
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  }
+
+  async function requireAdmin(request, response, next) {
+    const token = getCookie(request, "admin_session");
+    if (!token) {
+      return response.status(401).json({ success: false, error: "Admin login required." });
+    }
+
+    try {
+      const result = await db.query(
+        "SELECT id FROM admin_sessions WHERE token_hash = $1 AND expires_at > $2 LIMIT 1",
+        [hashToken(token), Date.now()]
+      );
+      if (!result.rows[0]) {
+        return response.status(401).json({
+          success: false,
+          error: "Admin session expired. Please login again."
+        });
+      }
+      request.adminSessionId = result.rows[0].id;
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  }
+
+  app.get("/api/status", async (request, response) => {
+    await db.query("SELECT 1");
+    response.json({ success: true, message: "Premium Store backend is running!" });
+  });
+
+  app.post("/api/admin/auth/login", authLimiter, async (request, response) => {
+    const { username, password } = request.body || {};
+    if (!adminUsername || !adminPassword) {
+      return response.status(503).json({ success: false, error: "Admin credentials are not configured." });
+    }
+    if (
+      typeof username !== "string" ||
+      typeof password !== "string" ||
+      !safeEqual(username, adminUsername) ||
+      !safeEqual(password, adminPassword)
+    ) {
+      return response.status(401).json({
+        success: false,
+        error: "Incorrect admin username or password."
+      });
+    }
+
+    const token = createToken();
+    await db.query(
+      "INSERT INTO admin_sessions (token_hash, expires_at) VALUES ($1, $2)",
+      [hashToken(token), Date.now() + SESSION_MS]
+    );
+    setCookie(response, "admin_session", token);
+    return response.json({ success: true, message: "Admin login successful!" });
+  });
+
+  app.get("/api/admin/auth/me", requireAdmin, (request, response) => {
+    response.json({ success: true, admin: { username: adminUsername } });
+  });
+
+  app.post("/api/admin/auth/logout", async (request, response) => {
+    const token = getCookie(request, "admin_session");
+    if (token) {
+      await db.query("DELETE FROM admin_sessions WHERE token_hash = $1", [hashToken(token)]);
+    }
+    clearCookie(response, "admin_session");
+    response.json({ success: true, message: "Admin logged out." });
+  });
+
+  app.post("/api/auth/signup", authLimiter, async (request, response) => {
+    const { name, phone, password } = request.body || {};
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      name.trim().length > 80 ||
+      !/^[0-9]{10}$/.test(String(phone || "")) ||
+      typeof password !== "string" ||
+      password.length < 8 ||
+      password.length > 128
+    ) {
+      return response.status(400).json({
+        success: false,
+        error: "Enter a valid name, 10-digit phone number and password of at least 8 characters."
+      });
+    }
+
+    const salt = crypto.randomBytes(16).toString("hex");
+    const passwordHash = hashPassword(password, salt);
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const customerResult = await client.query(
+        `INSERT INTO customers (name, phone, password_hash, password_salt)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (phone) DO NOTHING
+         RETURNING id, name, phone`,
+        [name.trim(), phone, passwordHash, salt]
+      );
+      const customer = customerResult.rows[0];
+      if (!customer) {
+        await client.query("ROLLBACK");
+        return response.status(409).json({
+          success: false,
+          error: "An account with this phone number already exists."
+        });
+      }
+
+      const token = createToken();
+      await client.query(
+        "INSERT INTO customer_sessions (customer_id, token_hash, expires_at) VALUES ($1, $2, $3)",
+        [customer.id, hashToken(token), Date.now() + SESSION_MS]
+      );
+      await client.query("COMMIT");
+      setCookie(response, "customer_session", token);
+      return response.status(201).json({
+        success: true,
+        message: "Account created successfully!",
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone
+        }
+      });
+    } catch (error) {
+      await rollbackQuietly(client);
+      if (error.code === "23505") {
+        return response.status(409).json({
+          success: false,
+          error: "An account with this phone number already exists."
+        });
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post("/api/auth/login", authLimiter, async (request, response) => {
+    const { phone, password } = request.body || {};
+    if (!/^[0-9]{10}$/.test(String(phone || "")) || typeof password !== "string" || !password || password.length > 128) {
+      return response.status(400).json({
+        success: false,
+        error: "Enter your registered phone number and password."
+      });
+    }
+
+    const customerResult = await db.query(
+      "SELECT id, name, phone, password_hash, password_salt FROM customers WHERE phone = $1 LIMIT 1",
+      [phone]
+    );
+    const customer = customerResult.rows[0];
+    const dummySalt = "00000000000000000000000000000000";
+    const dummyHash = hashPassword("invalid-account-password", dummySalt);
+    const validPassword = verifyPassword(
+      password,
+      customer?.password_salt || dummySalt,
+      customer?.password_hash || dummyHash
+    );
+    if (!customer || !validPassword) {
+      return response.status(401).json({
+        success: false,
+        error: "Incorrect phone number or password."
+      });
+    }
+
+    const token = createToken();
+    await db.query(
+      "INSERT INTO customer_sessions (customer_id, token_hash, expires_at) VALUES ($1, $2, $3)",
+      [customer.id, hashToken(token), Date.now() + SESSION_MS]
+    );
+    setCookie(response, "customer_session", token);
+    return response.json({
+      success: true,
+      message: "Login successful!",
+      customer: { id: customer.id, name: customer.name, phone: customer.phone }
+    });
+  });
+
+  app.post("/api/auth/logout", async (request, response) => {
+    const token = getCookie(request, "customer_session");
+    if (token) {
+      await db.query("DELETE FROM customer_sessions WHERE token_hash = $1", [hashToken(token)]);
+    }
+    clearCookie(response, "customer_session");
+    response.json({ success: true, message: "Logged out successfully." });
+  });
+
+  app.get("/api/auth/me", requireCustomer, (request, response) => {
+    response.json({ success: true, customer: request.customer });
+  });
+
+  app.get("/api/my-orders", requireCustomer, async (request, response) => {
+    const ordersResult = await db.query(
+      `SELECT id, customer_name, total, status, created_at
+       FROM orders WHERE customer_id = $1 ORDER BY id DESC`,
+      [request.customer.id]
+    );
+    if (ordersResult.rows.length === 0) return response.json({ success: true, orders: [] });
+
+    const orderIds = ordersResult.rows.map(order => order.id);
+    const itemsResult = await db.query(
+      `SELECT oi.order_id, oi.product_id, oi.quantity, oi.price,
+              p.name AS product_name
+       FROM order_items oi
+       LEFT JOIN products p ON p.id = oi.product_id
+       WHERE oi.order_id = ANY($1::bigint[])
+       ORDER BY oi.id`,
+      [orderIds]
+    );
+    const itemsByOrder = new Map();
+    for (const item of itemsResult.rows) {
+      const key = String(item.order_id);
+      if (!itemsByOrder.has(key)) itemsByOrder.set(key, []);
+      itemsByOrder.get(key).push({
+        product_id: item.product_id,
+        quantity: item.quantity,
+        price: item.price,
+        product_name: item.product_name
+      });
+    }
+    response.json({
+      success: true,
+      orders: ordersResult.rows.map(order => ({
+        ...order,
+        items: itemsByOrder.get(String(order.id)) || []
+      }))
+    });
+  });
+
+  app.get("/api/products", async (request, response) => {
+    const result = await db.query("SELECT * FROM products ORDER BY id DESC");
+    response.json(result.rows);
+  });
+
+  app.post("/api/upload", requireAdmin, upload.single("image"), async (request, response) => {
+    const storageUrl = String(storageConfig.url || "").replace(/\/$/, "");
+    const serviceRoleKey = storageConfig.serviceRoleKey || "";
+    const bucket = storageConfig.bucket || "product-images";
+    if (!storageUrl || !serviceRoleKey) {
+      return response.status(503).json({ success: false, error: "Supabase Storage is not configured on the server." });
+    }
+    if (!request.file) {
+      return response.status(400).json({ success: false, error: "Please select an image." });
+    }
+
+    const extension = {
       "image/jpeg": ".jpg",
       "image/png": ".png",
       "image/webp": ".webp"
-    };
-
-    const extension = extensions[file.mimetype];
-
-    cb(null, crypto.randomBytes(16).toString("hex") + extension);
-  }
-});
-
-const upload = multer({
-  storage,
-  limits: {
-    fileSize: 5 * 1024 * 1024,
-    files: 1
-  },
-  fileFilter: (req, file, cb) => {
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp"
-    ];
-
-    if (!allowedTypes.includes(file.mimetype)) {
-      return cb(
-        new Error("Only JPG, PNG and WEBP images are allowed.")
-      );
-    }
-
-    cb(null, true);
-  }
-});
-
-// ==============================
-// SAFE OLD IMAGE CLEANUP
-// ==============================
-
-function deleteUploadedImageIfUnused(imagePath) {
-  if (typeof imagePath !== "string") return;
-
-  const prefix = "/uploads/";
-
-  if (!imagePath.startsWith(prefix)) return;
-
-  const filename = imagePath.substring(prefix.length);
-
-  if (!/^[a-f0-9]{32}\.(jpg|png|webp)$/i.test(filename)) {
-    return;
-  }
-
-  const stillUsed = db.prepare(
-    "SELECT id FROM products WHERE image = ? LIMIT 1"
-  ).get(imagePath);
-
-  if (stillUsed) return;
-
-  const filePath = path.join(uploadDir, filename);
-
-  try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-      console.log("Unused product image deleted:", filename);
-    }
-  } catch (error) {
-    console.error("Image cleanup failed:", error);
-  }
-}
-
-// Serve website files and uploaded images
-app.use(express.static(__dirname));
-
-// ==============================
-// ADMIN SESSION TABLE
-// ==============================
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS admin_sessions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    token_hash TEXT NOT NULL UNIQUE,
-    expires_at INTEGER NOT NULL,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
-  )
-`);
-
-db.prepare("DELETE FROM admin_sessions WHERE expires_at <= ?")
-  .run(Date.now());
-
-// ==============================
-// CUSTOMER AUTHENTICATION
-// ==============================
-
-function requireCustomer(req, res, next) {
-  const token = getCookie(req, "customer_session");
-
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      error: "Please login to continue."
-    });
-  }
-
-  const session = db.prepare(`
-    SELECT customers.id, customers.name, customers.phone,
-           customer_sessions.id AS session_id
-    FROM customer_sessions
-    JOIN customers ON customers.id = customer_sessions.customer_id
-    WHERE customer_sessions.token_hash = ?
-      AND customer_sessions.expires_at > ?
-  `).get(hashToken(token), Date.now());
-
-  if (!session) {
-    return res.status(401).json({
-      success: false,
-      error: "Your session has expired. Please login again."
-    });
-  }
-
-  req.customer = {
-    id: session.id,
-    name: session.name,
-    phone: session.phone
-  };
-
-  req.sessionId = session.session_id;
-  next();
-}
-
-// ==============================
-// ADMIN AUTHENTICATION
-// ==============================
-
-function requireAdmin(req, res, next) {
-  const token = getCookie(req, "admin_session");
-
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      error: "Admin login required."
-    });
-  }
-
-  const session = db.prepare(`
-    SELECT id FROM admin_sessions
-    WHERE token_hash = ? AND expires_at > ?
-  `).get(hashToken(token), Date.now());
-
-  if (!session) {
-    return res.status(401).json({
-      success: false,
-      error: "Admin session expired. Please login again."
-    });
-  }
-
-  req.adminSessionId = session.id;
-  next();
-}
-
-// ==============================
-// STATUS
-// ==============================
-
-app.get("/api/status", (req, res) => {
-  res.json({
-    success: true,
-    message: "Premium Store backend is running!"
-  });
-});
-
-// ==============================
-// ADMIN LOGIN
-// ==============================
-
-app.post("/api/admin/auth/login", (req, res) => {
-  const { username, password } = req.body;
-
-  if (
-    typeof username !== "string" ||
-    typeof password !== "string" ||
-    !safeEqual(username, ADMIN_USERNAME) ||
-    !safeEqual(password, ADMIN_PASSWORD)
-  ) {
-    return res.status(401).json({
-      success: false,
-      error: "Incorrect admin username or password."
-    });
-  }
-
-  const token = createToken();
-
-  db.prepare(`
-    INSERT INTO admin_sessions (token_hash, expires_at)
-    VALUES (?, ?)
-  `).run(hashToken(token), Date.now() + SESSION_MS);
-
-  setCookie(res, "admin_session", token);
-
-  res.json({
-    success: true,
-    message: "Admin login successful!"
-  });
-});
-
-// ==============================
-// ADMIN CURRENT SESSION
-// ==============================
-
-app.get("/api/admin/auth/me", requireAdmin, (req, res) => {
-  res.json({
-    success: true,
-    admin: { username: ADMIN_USERNAME }
-  });
-});
-
-// ==============================
-// ADMIN LOGOUT
-// ==============================
-
-app.post("/api/admin/auth/logout", (req, res) => {
-  const token = getCookie(req, "admin_session");
-
-  if (token) {
-    db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?")
-      .run(hashToken(token));
-  }
-
-  clearCookie(res, "admin_session");
-
-  res.json({
-    success: true,
-    message: "Admin logged out."
-  });
-});
-
-// ==============================
-// CUSTOMER SIGNUP
-// ==============================
-
-app.post("/api/auth/signup", (req, res) => {
-  const { name, phone, password } = req.body;
-
-  if (
-    typeof name !== "string" ||
-    !name.trim() ||
-    name.trim().length > 80 ||
-    !/^[0-9]{10}$/.test(String(phone || "")) ||
-    typeof password !== "string" ||
-    password.length < 8 ||
-    password.length > 128
-  ) {
-    return res.status(400).json({
-      success: false,
-      error: "Enter a valid name, 10-digit phone number and password of at least 8 characters."
-    });
-  }
-
-  if (db.prepare("SELECT id FROM customers WHERE phone = ?").get(phone)) {
-    return res.status(409).json({
-      success: false,
-      error: "An account with this phone number already exists."
-    });
-  }
-
-  try {
-    const salt = crypto.randomBytes(16).toString("hex");
-    const passwordHash = hashPassword(password, salt);
-
-    const result = db.prepare(`
-      INSERT INTO customers (name, phone, password_hash, password_salt)
-      VALUES (?, ?, ?, ?)
-    `).run(name.trim(), phone, passwordHash, salt);
-
-    const customerId = Number(result.lastInsertRowid);
-    const token = createToken();
-
-    db.prepare(`
-      INSERT INTO customer_sessions (customer_id, token_hash, expires_at)
-      VALUES (?, ?, ?)
-    `).run(customerId, hashToken(token), Date.now() + SESSION_MS);
-
-    setCookie(res, "customer_session", token);
-
-    res.status(201).json({
-      success: true,
-      message: "Account created successfully!",
-      customer: {
-        id: customerId,
-        name: name.trim(),
-        phone
+    }[request.file.mimetype];
+    const objectPath = `products/${new Date().toISOString().slice(0, 7)}/${crypto.randomBytes(16).toString("hex")}${extension}`;
+    const encodedObjectPath = encodeStoragePath(objectPath);
+    const uploadResponse = await fetchImpl(
+      `${storageUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodedObjectPath}`,
+      {
+        method: "POST",
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          "Content-Type": request.file.mimetype,
+          "Cache-Control": "max-age=3600",
+          "x-upsert": "false"
+        },
+        body: request.file.buffer
       }
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: "Unable to create account."
-    });
-  }
-});
-
-// ==============================
-// CUSTOMER LOGIN
-// ==============================
-
-app.post("/api/auth/login", (req, res) => {
-  const { phone, password } = req.body;
-
-  if (
-    !/^[0-9]{10}$/.test(String(phone || "")) ||
-    typeof password !== "string" ||
-    !password
-  ) {
-    return res.status(400).json({
-      success: false,
-      error: "Enter your registered phone number and password."
-    });
-  }
-
-  const customer = db.prepare(
-    "SELECT * FROM customers WHERE phone = ?"
-  ).get(phone);
-
-  if (
-    !customer ||
-    !verifyPassword(password, customer.password_salt, customer.password_hash)
-  ) {
-    return res.status(401).json({
-      success: false,
-      error: "Incorrect phone number or password."
-    });
-  }
-
-  const token = createToken();
-
-  db.prepare(`
-    INSERT INTO customer_sessions (customer_id, token_hash, expires_at)
-    VALUES (?, ?, ?)
-  `).run(customer.id, hashToken(token), Date.now() + SESSION_MS);
-
-  setCookie(res, "customer_session", token);
-
-  res.json({
-    success: true,
-    message: "Login successful!",
-    customer: {
-      id: customer.id,
-      name: customer.name,
-      phone: customer.phone
-    }
-  });
-});
-
-// ==============================
-// CUSTOMER LOGOUT
-// ==============================
-
-app.post("/api/auth/logout", (req, res) => {
-  const token = getCookie(req, "customer_session");
-
-  if (token) {
-    db.prepare("DELETE FROM customer_sessions WHERE token_hash = ?")
-      .run(hashToken(token));
-  }
-
-  clearCookie(res, "customer_session");
-
-  res.json({
-    success: true,
-    message: "Logged out successfully."
-  });
-});
-
-// ==============================
-// CURRENT CUSTOMER
-// ==============================
-
-app.get("/api/auth/me", requireCustomer, (req, res) => {
-  res.json({
-    success: true,
-    customer: req.customer
-  });
-});
-
-// ==============================
-// CUSTOMER ORDERS
-// ==============================
-
-app.get("/api/my-orders", requireCustomer, (req, res) => {
-  const orders = db.prepare(`
-    SELECT id, customer_name, total, status, created_at
-    FROM orders WHERE customer_id = ?
-    ORDER BY id DESC
-  `).all(req.customer.id);
-
-  const getItems = db.prepare(`
-    SELECT oi.product_id, oi.quantity, oi.price,
-           p.name AS product_name
-    FROM order_items oi
-    LEFT JOIN products p ON p.id = oi.product_id
-    WHERE oi.order_id = ?
-  `);
-
-  res.json({
-    success: true,
-    orders: orders.map(order => ({
-      ...order,
-      items: getItems.all(order.id)
-    }))
-  });
-});
-
-// ==============================
-// PUBLIC PRODUCTS
-// ==============================
-
-app.get("/api/products", (req, res) => {
-  res.json(
-    db.prepare("SELECT * FROM products ORDER BY id DESC").all()
-  );
-});
-
-// ==============================
-// ADMIN IMAGE UPLOAD
-// ==============================
-
-app.post("/api/upload", requireAdmin, (req, res) => {
-  upload.single("image")(req, res, (error) => {
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        error: error.message
-      });
+    );
+    if (!uploadResponse.ok) {
+      console.error("Supabase Storage upload failed with status", uploadResponse.status);
+      return response.status(502).json({ success: false, error: "Image upload failed. Check the Storage bucket configuration." });
     }
 
-    if (!req.file) {
-      return res.status(400).json({
-        success: false,
-        error: "Please select an image."
-      });
-    }
-
-    res.json({
+    const image = `${storageUrl}/storage/v1/object/public/${encodeURIComponent(bucket)}/${encodedObjectPath}`;
+    return response.status(201).json({
       success: true,
-      image: "/uploads/" + req.file.filename,
+      image,
       message: "Image uploaded successfully!"
     });
   });
-});
 
-// ==============================
-// ADMIN PRODUCT MANAGEMENT
-// ==============================
+  app.post("/api/products", requireAdmin, async (request, response) => {
+    const product = validateProduct(request.body);
+    if (!product) return response.status(400).json({ error: "Invalid product details." });
 
-app.post("/api/products", requireAdmin, (req, res) => {
-  const { name, category, price, image, description, stock } = req.body;
-
-  const productPrice = Number(price);
-  const productStock = Number(stock);
-
-  if (
-    typeof name !== "string" ||
-    !name.trim() ||
-    name.trim().length > 150 ||
-    !categories.includes(category) ||
-    !Number.isFinite(productPrice) ||
-    productPrice <= 0 ||
-    !Number.isInteger(productStock) ||
-    productStock < 0 ||
-    typeof image !== "string" ||
-    typeof description !== "string"
-  ) {
-    return res.status(400).json({
-      error: "Invalid product details."
-    });
-  }
-
-  const result = db.prepare(`
-    INSERT INTO products (name, category, price, image, description, stock)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(
-    name.trim(),
-    category,
-    productPrice,
-    image.trim(),
-    description.trim(),
-    productStock
-  );
-
-  res.status(201).json({
-    success: true,
-    id: result.lastInsertRowid,
-    message: "Product added successfully!"
-  });
-});
-
-// ==============================
-// UPDATE PRODUCT + OLD IMAGE CLEANUP
-// ==============================
-
-app.put("/api/products/:id", requireAdmin, (req, res) => {
-  const { name, category, price, image, description, stock } = req.body;
-
-  const productPrice = Number(price);
-  const productStock = Number(stock);
-
-  if (
-    typeof name !== "string" ||
-    !name.trim() ||
-    name.trim().length > 150 ||
-    !categories.includes(category) ||
-    !Number.isFinite(productPrice) ||
-    productPrice <= 0 ||
-    !Number.isInteger(productStock) ||
-    productStock < 0 ||
-    typeof image !== "string" ||
-    typeof description !== "string"
-  ) {
-    return res.status(400).json({
-      error: "Invalid product details."
-    });
-  }
-
-  const productId = Number(req.params.id);
-
-  if (!Number.isInteger(productId) || productId < 1) {
-    return res.status(400).json({
-      error: "Invalid product ID."
-    });
-  }
-
-  const oldProduct = db.prepare(
-    "SELECT image FROM products WHERE id = ?"
-  ).get(productId);
-
-  if (!oldProduct) {
-    return res.status(404).json({
-      error: "Product not found."
-    });
-  }
-
-  const newImage = image.trim();
-
-  const result = db.prepare(`
-    UPDATE products
-    SET name=?, category=?, price=?, image=?, description=?, stock=?
-    WHERE id=?
-  `).run(
-    name.trim(),
-    category,
-    productPrice,
-    newImage,
-    description.trim(),
-    productStock,
-    productId
-  );
-
-  if (!result.changes) {
-    return res.status(404).json({
-      error: "Product not found."
-    });
-  }
-
-  if (oldProduct.image !== newImage) {
-    deleteUploadedImageIfUnused(oldProduct.image);
-  }
-
-  res.json({
-    success: true,
-    message: "Product updated!"
-  });
-});
-
-// ==============================
-// DELETE PRODUCT + IMAGE CLEANUP
-// ==============================
-
-app.delete("/api/products/:id", requireAdmin, (req, res) => {
-  try {
-    const productId = Number(req.params.id);
-
-    if (!Number.isInteger(productId) || productId < 1) {
-      return res.status(400).json({
-        error: "Invalid product ID."
-      });
-    }
-
-    const product = db.prepare(
-      "SELECT image FROM products WHERE id = ?"
-    ).get(productId);
-
-    if (!product) {
-      return res.status(404).json({
-        error: "Product not found."
-      });
-    }
-
-    const result = db.prepare(
-      "DELETE FROM products WHERE id = ?"
-    ).run(productId);
-
-    if (!result.changes) {
-      return res.status(404).json({
-        error: "Product not found."
-      });
-    }
-
-    deleteUploadedImageIfUnused(product.image);
-
-    res.json({
-      success: true,
-      message: "Product deleted!"
-    });
-
-  } catch (error) {
-    res.status(409).json({
-      error: "This product is linked to an existing order and cannot be deleted."
-    });
-  }
-});
-
-// ==============================
-// PLACE CUSTOMER ORDER
-// ==============================
-
-app.post("/api/orders", requireCustomer, (req, res) => {
-  const { customer_name, phone, address, items } = req.body;
-
-  if (
-    typeof customer_name !== "string" ||
-    !customer_name.trim() ||
-    String(phone) !== req.customer.phone ||
-    typeof address !== "string" ||
-    !address.trim() ||
-    address.trim().length > 1000 ||
-    !Array.isArray(items) ||
-    items.length === 0 ||
-    items.length > 100
-  ) {
-    return res.status(400).json({
-      error: "Invalid order details or customer phone mismatch."
-    });
-  }
-
-  const createOrder = db.transaction(() => {
-    const quantities = new Map();
-
-    for (const item of items) {
-      const id = Number(item.product_id);
-      const quantity = Number(item.quantity);
-
-      if (
-        !Number.isInteger(id) ||
-        id < 1 ||
-        !Number.isInteger(quantity) ||
-        quantity < 1
-      ) {
-        throw new Error("Invalid product or quantity.");
-      }
-
-      quantities.set(id, (quantities.get(id) || 0) + quantity);
-    }
-
-    let total = 0;
-    const orderProducts = [];
-
-    for (const [id, quantity] of quantities) {
-      const product = db.prepare(
-        "SELECT id, price, stock FROM products WHERE id=?"
-      ).get(id);
-
-      if (!product) {
-        throw new Error("Product not found: " + id);
-      }
-
-      if (product.stock < quantity) {
-        throw new Error("Insufficient stock for product ID " + id);
-      }
-
-      total += product.price * quantity;
-      orderProducts.push({ product, quantity });
-    }
-
-    const order = db.prepare(`
-      INSERT INTO orders (customer_id, customer_name, phone, address, total)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(
-      req.customer.id,
-      customer_name.trim(),
-      req.customer.phone,
-      address.trim(),
-      total
+    const result = await db.query(
+      `INSERT INTO products (name, category, price, image, description, stock)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [product.name, product.category, product.price, product.image, product.description, product.stock]
     );
+    return response.status(201).json({
+      success: true,
+      id: result.rows[0].id,
+      message: "Product added successfully!"
+    });
+  });
 
-    for (const item of orderProducts) {
-      db.prepare(`
-        INSERT INTO order_items (order_id, product_id, quantity, price)
-        VALUES (?, ?, ?, ?)
-      `).run(
-        order.lastInsertRowid,
-        item.product.id,
-        item.quantity,
-        item.product.price
+  app.put("/api/products/:id", requireAdmin, async (request, response) => {
+    const productId = positiveId(request.params.id);
+    const product = validateProduct(request.body);
+    if (!productId || !product) return response.status(400).json({ error: "Invalid product details." });
+
+    const result = await db.query(
+      `UPDATE products
+       SET name = $1, category = $2, price = $3, image = $4, description = $5, stock = $6
+       WHERE id = $7 RETURNING id`,
+      [product.name, product.category, product.price, product.image, product.description, product.stock, productId]
+    );
+    if (result.rowCount === 0) return response.status(404).json({ error: "Product not found." });
+    return response.json({ success: true, message: "Product updated!" });
+  });
+
+  app.delete("/api/products/:id", requireAdmin, async (request, response) => {
+    const productId = positiveId(request.params.id);
+    if (!productId) return response.status(400).json({ error: "Invalid product ID." });
+
+    try {
+      const result = await db.query("DELETE FROM products WHERE id = $1 RETURNING id", [productId]);
+      if (result.rowCount === 0) return response.status(404).json({ error: "Product not found." });
+      return response.json({ success: true, message: "Product deleted!" });
+    } catch (error) {
+      if (error.code === "23503") {
+        return response.status(409).json({
+          error: "This product is linked to an existing order and cannot be deleted."
+        });
+      }
+      throw error;
+    }
+  });
+
+  app.post("/api/orders", requireCustomer, orderLimiter, async (request, response) => {
+    const checkout = validateCheckout(request.body, request.customer);
+    if (checkout.error) return response.status(400).json({ error: checkout.error });
+
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const productIds = [...checkout.quantities.keys()];
+      const productResult = await client.query(
+        "SELECT id, price, stock FROM products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE",
+        [productIds]
       );
+      const productsById = new Map(productResult.rows.map(product => [Number(product.id), product]));
+      const orderProducts = [];
 
-      db.prepare(
-        "UPDATE products SET stock = stock - ? WHERE id = ?"
-      ).run(item.quantity, item.product.id);
+      for (const [id, quantity] of checkout.quantities) {
+        const product = productsById.get(id);
+        if (!product) {
+          const error = new Error(`Product not found: ${id}`);
+          error.statusCode = 400;
+          throw error;
+        }
+        if (Number(product.stock) < quantity) {
+          const error = new Error(`Insufficient stock for product ID ${id}`);
+          error.statusCode = 400;
+          throw error;
+        }
+        orderProducts.push({ product, quantity });
+      }
+
+      const total = calculateOrderTotal(orderProducts);
+      if (total === null) {
+        const error = new Error("Order total is invalid.");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const orderResult = await client.query(
+        `INSERT INTO orders (customer_id, customer_name, phone, address, total)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [request.customer.id, checkout.customerName, request.customer.phone, checkout.address, total]
+      );
+      const orderId = orderResult.rows[0].id;
+
+      for (const item of orderProducts) {
+        await client.query(
+          "INSERT INTO order_items (order_id, product_id, quantity, price) VALUES ($1, $2, $3, $4)",
+          [orderId, item.product.id, item.quantity, item.product.price]
+        );
+        const stockUpdate = await client.query(
+          "UPDATE products SET stock = stock - $1 WHERE id = $2 AND stock >= $1 RETURNING id",
+          [item.quantity, item.product.id]
+        );
+        if (stockUpdate.rowCount !== 1) {
+          const error = new Error("Stock changed while placing the order. Please try again.");
+          error.statusCode = 409;
+          throw error;
+        }
+      }
+
+      await client.query("COMMIT");
+      return response.status(201).json({
+        success: true,
+        order_id: orderId,
+        message: "COD order placed successfully!"
+      });
+    } catch (error) {
+      await rollbackQuietly(client);
+      if (error.statusCode) return response.status(error.statusCode).json({ error: error.message });
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+
+  app.get("/api/orders/track", async (request, response) => {
+    const orderId = positiveId(request.query.order_id);
+    const phone = String(request.query.phone || "").trim();
+    if (!orderId || !/^[0-9]{10}$/.test(phone)) {
+      return response.status(400).json({
+        success: false,
+        error: "Please enter a valid Order ID and 10-digit phone number."
+      });
     }
 
-    return order.lastInsertRowid;
+    const orderResult = await db.query(
+      `SELECT id, customer_name, total, status, created_at
+       FROM orders WHERE id = $1 AND phone = $2 LIMIT 1`,
+      [orderId, phone]
+    );
+    const order = orderResult.rows[0];
+    if (!order) {
+      return response.status(404).json({
+        success: false,
+        error: "Order not found. Please check your Order ID and phone number."
+      });
+    }
+
+    const itemsResult = await db.query(
+      `SELECT oi.product_id, oi.quantity, oi.price, p.name AS product_name
+       FROM order_items oi
+       LEFT JOIN products p ON p.id = oi.product_id
+       WHERE oi.order_id = $1 ORDER BY oi.id`,
+      [orderId]
+    );
+    return response.json({ success: true, order: { ...order, items: itemsResult.rows } });
   });
 
-  try {
-    const orderId = createOrder();
+  app.get("/api/orders", requireAdmin, async (request, response) => {
+    const ordersResult = await db.query("SELECT * FROM orders ORDER BY id DESC");
+    if (ordersResult.rows.length === 0) return response.json([]);
 
-    res.status(201).json({
-      success: true,
-      order_id: orderId,
-      message: "COD order placed successfully!"
-    });
-  } catch (error) {
-    res.status(400).json({
-      error: error.message
-    });
-  }
-});
-
-// ==============================
-// CUSTOMER ORDER TRACKING
-// ==============================
-
-app.get("/api/orders/track", (req, res) => {
-  const orderId = Number(req.query.order_id);
-  const phone = String(req.query.phone || "").trim();
-
-  if (
-    !Number.isInteger(orderId) ||
-    orderId < 1 ||
-    !/^[0-9]{10}$/.test(phone)
-  ) {
-    return res.status(400).json({
-      success: false,
-      error: "Please enter a valid Order ID and 10-digit phone number."
-    });
-  }
-
-  const order = db.prepare(`
-    SELECT id, customer_name, total, status, created_at
-    FROM orders WHERE id = ? AND phone = ?
-  `).get(orderId, phone);
-
-  if (!order) {
-    return res.status(404).json({
-      success: false,
-      error: "Order not found. Please check your Order ID and phone number."
-    });
-  }
-
-  const items = db.prepare(`
-    SELECT oi.product_id, oi.quantity, oi.price,
-           p.name AS product_name
-    FROM order_items oi
-    LEFT JOIN products p ON p.id = oi.product_id
-    WHERE oi.order_id = ?
-  `).all(orderId);
-
-  res.json({
-    success: true,
-    order: { ...order, items }
+    const orderIds = ordersResult.rows.map(order => order.id);
+    const itemsResult = await db.query(
+      `SELECT oi.order_id, oi.product_id, oi.quantity, oi.price,
+              p.name AS product_name
+       FROM order_items oi
+       LEFT JOIN products p ON p.id = oi.product_id
+       WHERE oi.order_id = ANY($1::bigint[])
+       ORDER BY oi.id`,
+      [orderIds]
+    );
+    const itemsByOrder = new Map();
+    for (const item of itemsResult.rows) {
+      const key = String(item.order_id);
+      if (!itemsByOrder.has(key)) itemsByOrder.set(key, []);
+      itemsByOrder.get(key).push({
+        product_id: item.product_id,
+        quantity: item.quantity,
+        price: item.price,
+        product_name: item.product_name
+      });
+    }
+    return response.json(ordersResult.rows.map(order => ({
+      ...order,
+      items: itemsByOrder.get(String(order.id)) || []
+    })));
   });
-});
 
-// ==============================
-// ADMIN: GET ALL ORDERS
-// ==============================
+  app.patch("/api/orders/:id", requireAdmin, async (request, response) => {
+    const orderId = positiveId(request.params.id);
+    const status = request.body?.status;
+    if (!orderId || !allowedStatuses.includes(status)) {
+      return response.status(400).json({ error: "Invalid order status." });
+    }
 
-app.get("/api/orders", requireAdmin, (req, res) => {
-  const orders = db.prepare(
-    "SELECT * FROM orders ORDER BY id DESC"
-  ).all();
-
-  const getItems = db.prepare(`
-    SELECT oi.product_id, oi.quantity, oi.price,
-           p.name AS product_name
-    FROM order_items oi
-    LEFT JOIN products p ON p.id = oi.product_id
-    WHERE oi.order_id = ?
-  `);
-
-  res.json(orders.map(order => ({
-    ...order,
-    items: getItems.all(order.id)
-  })));
-});
-
-// ==============================
-// ADMIN: UPDATE ORDER STATUS
-// ==============================
-
-app.patch("/api/orders/:id", requireAdmin, (req, res) => {
-  const { status } = req.body;
-
-  if (!allowedStatuses.includes(status)) {
-    return res.status(400).json({
-      error: "Invalid order status."
-    });
-  }
-
-  const result = db.prepare(
-    "UPDATE orders SET status=? WHERE id=?"
-  ).run(status, req.params.id);
-
-  if (!result.changes) {
-    return res.status(404).json({
-      error: "Order not found."
-    });
-  }
-
-  res.json({
-    success: true,
-    message: "Order status updated!"
+    const result = await db.query(
+      "UPDATE orders SET status = $1 WHERE id = $2 RETURNING id",
+      [status, orderId]
+    );
+    if (result.rowCount === 0) return response.status(404).json({ error: "Order not found." });
+    return response.json({ success: true, message: "Order status updated!" });
   });
-});
 
-// ==============================
-// CLEAN EXPIRED SESSIONS
-// ==============================
+  app.use((request, response, next) => {
+    if (
+      request.path.startsWith("/api/") ||
+      request.path.startsWith("/uploads/") ||
+      websiteFiles.has(request.path)
+    ) return next();
+    return response.sendStatus(404);
+  });
+  app.use("/uploads", express.static(uploadDir, { dotfiles: "deny", index: false }));
+  app.use(express.static(__dirname, { dotfiles: "deny" }));
+  app.use((request, response) => response.status(404).json({ success: false, error: "Not found." }));
+  app.use((error, request, response, next) => {
+    if (response.headersSent) return next(error);
+    if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+      return response.status(413).json({ success: false, error: "Image must be 5 MB or smaller." });
+    }
+    if (error.type === "entity.too.large") {
+      return response.status(413).json({ success: false, error: "Request body is too large." });
+    }
+    if (error.message?.startsWith("Only JPG, PNG and WEBP")) {
+      return response.status(400).json({ success: false, error: error.message });
+    }
+    console.error("Request failed:", error.message);
+    return response.status(500).json({ success: false, error: "Something went wrong on the server." });
+  });
 
-db.prepare("DELETE FROM customer_sessions WHERE expires_at <= ?")
-  .run(Date.now());
+  return app;
+}
 
-db.prepare("DELETE FROM admin_sessions WHERE expires_at <= ?")
-  .run(Date.now());
-
-// ==============================
-// SERVER ERROR HANDLER
-// ==============================
-
-app.use((error, req, res, next) => {
-  console.error(error);
-
-  if (res.headersSent) {
-    return next(error);
+async function startServer() {
+  for (const key of [
+    "DATABASE_URL",
+    "ADMIN_USERNAME",
+    "ADMIN_PASSWORD",
+    "SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY"
+  ]) {
+    if (!process.env[key]) throw new Error(`Set ${key} in the server environment.`);
   }
 
-  res.status(500).json({
-    success: false,
-    error: "Something went wrong on the server."
+  await database.query("SELECT 1");
+  const tables = await database.query(
+    `SELECT to_regclass('public.products') AS products,
+            to_regclass('public.customers') AS customers,
+            to_regclass('public.orders') AS orders,
+            to_regclass('public.order_items') AS order_items`
+  );
+  if (Object.values(tables.rows[0]).some(value => value === null)) {
+    throw new Error("PostgreSQL tables are missing. Run supabase/schema.sql first.");
+  }
+  await database.query("DELETE FROM customer_sessions WHERE expires_at <= $1", [Date.now()]);
+  await database.query("DELETE FROM admin_sessions WHERE expires_at <= $1", [Date.now()]);
+
+  const app = createApp({ database });
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Premium Store running on port ${PORT}`);
+    console.log("Legacy upload directory:", process.env.UPLOAD_DIR || path.join(__dirname, "uploads"));
   });
-});
 
-// ==============================
-// START SERVER
-// ==============================
+  const shutdown = () => {
+    server.close(async () => {
+      await database.end();
+      process.exit(0);
+    });
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+}
 
-app.listen(PORT, () => {
-  console.log("Database initialized successfully!");
-  console.log(`Premium Store running at http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  startServer().catch(error => {
+    console.error("Premium Store could not start:", error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = {
+  createApp,
+  calculateOrderTotal,
+  hashPassword,
+  hashToken,
+  safeEqual,
+  verifyPassword
+};

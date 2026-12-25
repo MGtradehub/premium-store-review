@@ -1,4 +1,8 @@
 .env
+.env.*
+!.env.example
 node_modules/
 store.db
 *.db
+*.db-*
+_pre-postgres-backup-*/
