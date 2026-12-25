@@ -1,4 +1,11 @@
 const { Pool } = require("pg");
+const fs = require("fs");
+const path = require("path");
+
+const caCertificate = fs.readFileSync(
+  path.join(__dirname, "certs", "prod-ca-2021.crt"),
+  "utf8"
+);
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -7,7 +14,10 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000,
   ssl: process.env.DATABASE_SSL === "disable"
     ? false
-    : { rejectUnauthorized: true }
+    : {
+        ca: caCertificate,
+        rejectUnauthorized: true
+      }
 });
 
 pool.on("error", error => {
