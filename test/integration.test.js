@@ -166,7 +166,13 @@ test("existing storefront and all customer/admin commerce routes work together",
     });
     assert.equal(order.response.status, 201);
     assert.equal(database.state.products[0].stock, 2);
-    assert.equal(Number(database.state.orders[0].total), 50);
+    assert.equal(Number(database.state.orders[0].subtotal), 50);
+    assert.equal(Number(database.state.orders[0].cod_fee), 40);
+    assert.equal(database.state.orders[0].payment_method, "COD");
+    assert.equal(Number(database.state.orders[0].total), 90);
+    assert.equal(Number(order.json.subtotal), 50);
+    assert.equal(Number(order.json.cod_fee), 40);
+    assert.equal(Number(order.json.total), 90);
     const insufficient = await call(service.baseUrl, "/api/orders", {
       method: "POST", headers: { Cookie: signedInCookie, "Content-Type": "application/json" },
       body: JSON.stringify({

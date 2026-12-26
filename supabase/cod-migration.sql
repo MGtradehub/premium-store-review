@@ -1,0 +1,9 @@
+ALTER TABLE orders
+ADD COLUMN IF NOT EXISTS subtotal NUMERIC CHECK (subtotal IS NULL OR subtotal >= 0);
+
+ALTER TABLE orders
+ADD COLUMN IF NOT EXISTS cod_fee NUMERIC NOT NULL DEFAULT 0 CHECK (cod_fee >= 0);
+
+ALTER TABLE orders
+ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'COD'
+CHECK (payment_method IN ('COD'));

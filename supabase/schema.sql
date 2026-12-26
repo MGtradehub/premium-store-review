@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_name TEXT NOT NULL,
   phone VARCHAR(10) NOT NULL,
   address TEXT NOT NULL,
+  subtotal NUMERIC CHECK (subtotal IS NULL OR subtotal >= 0),
+  cod_fee NUMERIC NOT NULL DEFAULT 0 CHECK (cod_fee >= 0),
+  payment_method TEXT NOT NULL DEFAULT 'COD' CHECK (payment_method IN ('COD')),
   total NUMERIC NOT NULL CHECK (total >= 0),
   status TEXT NOT NULL DEFAULT 'Pending',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

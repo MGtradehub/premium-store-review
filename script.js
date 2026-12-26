@@ -23,6 +23,8 @@ const cartCount = document.getElementById("cartCount");
 const cartSection = document.getElementById("cartSection");
 const cartItems = document.getElementById("cartItems");
 const cartTotal = document.getElementById("cartTotal");
+const cartSubtotal = document.getElementById("cartSubtotal");
+const cartCodFee = document.getElementById("cartCodFee");
 
 const checkoutForm = document.getElementById("checkoutForm");
 const orderMessage = document.getElementById("orderMessage");
@@ -558,8 +560,15 @@ function renderCart() {
     cartItems.textContent = "Your cart is empty.";
   }
 
+  const codFee = totalQuantity === 0 ? 0 : (total >= 999 ? 0 : 40);
+  const finalTotal = total + codFee;
+
   cartCount.textContent = totalQuantity;
-  cartTotal.textContent = "Total: " + formatPrice(total);
+  cartSubtotal.textContent = formatPrice(total);
+  cartCodFee.textContent = codFee === 0 && totalQuantity > 0
+    ? "FREE"
+    : formatPrice(codFee);
+  cartTotal.textContent = "Total: " + formatPrice(finalTotal);
 }
 
 // OPEN CART
@@ -885,7 +894,13 @@ function renderMyOrders(orders) {
     const total = document.createElement("p");
     total.textContent = "Total: " + formatPrice(order.total);
 
-    meta.append(date, total);
+    const codBreakdown = document.createElement("p");
+    codBreakdown.textContent =
+      "Product Subtotal: " + (order.subtotal == null ? "Not recorded" : formatPrice(order.subtotal)) +
+      " | COD Charge: " + (Number(order.cod_fee || 0) === 0 ? "FREE" : formatPrice(order.cod_fee)) +
+      " | Payment: " + (order.payment_method || "COD");
+
+    meta.append(date, codBreakdown, total);
 
     const itemsContainer = document.createElement("div");
     itemsContainer.className = "my-order-items";
@@ -1045,7 +1060,7 @@ checkoutForm.addEventListener("submit", async event => {
     document.getElementById("customerAddress").value = "";
 
     orderMessage.textContent = newOrderId
-      ? `Your COD order has been placed successfully! Order ID: #${newOrderId}. You can track it in My Orders.`
+      ? `Order placed successfully! Order ID: #${newOrderId}\nProduct Subtotal: ${formatPrice(result.subtotal)}\nCOD Charge: ${Number(result.cod_fee) === 0 ? "FREE" : formatPrice(result.cod_fee)}\nFinal Payable: ${formatPrice(result.total)}`
       : "Your COD order has been placed successfully!";
 
     await loadProducts();
@@ -1150,7 +1165,10 @@ function displayTrackingResult(order) {
 
   addDetail("Customer", order.customer_name || "N/A");
   addDetail("Order Date", formatOrderDate(order.created_at));
-  addDetail("Total Amount", formatPrice(order.total));
+  addDetail("Product Subtotal", order.subtotal == null ? "Not recorded" : formatPrice(order.subtotal));
+  addDetail("COD Charge", Number(order.cod_fee || 0) === 0 ? "FREE" : formatPrice(order.cod_fee));
+  addDetail("Payment Method", order.payment_method || "COD");
+  addDetail("Final Payable", formatPrice(order.total));
 
   const itemsHeading = document.createElement("h4");
   itemsHeading.textContent = "Ordered Products";

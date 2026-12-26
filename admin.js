@@ -656,7 +656,7 @@ function renderOrders() {
 
     const total = document.createElement("h3");
     total.className = "order-total";
-    total.textContent = "Total: " + money(order.total);
+    total.textContent = `Subtotal: ${order.subtotal == null ? "Not recorded" : money(order.subtotal)} | COD: ${money(order.cod_fee || 0)} | Final Payable: ${money(order.total)} (${order.payment_method || "COD"})`;
 
     const statusLabel = document.createElement("p");
     statusLabel.textContent = "Order Status";

@@ -7,7 +7,7 @@ const express = require("express");
 const multer = require("multer");
 const rateLimit = require("express-rate-limit").rateLimit;
 const database = require("./database");
-const { calculateOrderTotal } = require("./lib/money");
+const { calculateOrderTotal, calculateCodFee } = require("./lib/money");
 const {
   allowedStatuses,
   positiveId,
@@ -385,7 +385,7 @@ function createApp(options = {}) {
 
   app.get("/api/my-orders", requireCustomer, async (request, response) => {
     const ordersResult = await db.query(
-      `SELECT id, customer_name, total, status, created_at
+      `SELECT id, customer_name, subtotal, cod_fee, payment_method, total, status, created_at
        FROM orders WHERE customer_id = $1 ORDER BY id DESC`,
       [request.customer.id]
     );
@@ -550,17 +550,31 @@ function createApp(options = {}) {
         orderProducts.push({ product, quantity });
       }
 
-      const total = calculateOrderTotal(orderProducts);
-      if (total === null) {
+      const subtotal = calculateOrderTotal(orderProducts);
+      const codFee = calculateCodFee(subtotal);
+
+      if (subtotal === null || codFee === null) {
         const error = new Error("Order total is invalid.");
         error.statusCode = 400;
         throw error;
       }
 
+      const total = calculateOrderTotal([
+        ...orderProducts,
+        { product: { price: codFee }, quantity: 1 }
+      ]);
+
+      if (total === null) {
+        const error = new Error("Final order total is invalid.");
+        error.statusCode = 400;
+        throw error;
+      }
+
       const orderResult = await client.query(
-        `INSERT INTO orders (customer_id, customer_name, phone, address, total)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [request.customer.id, checkout.customerName, request.customer.phone, checkout.address, total]
+        `INSERT INTO orders
+          (customer_id, customer_name, phone, address, subtotal, cod_fee, payment_method, total)
+         VALUES ($1, $2, $3, $4, $5, $6, 'COD', $7) RETURNING id`,
+        [request.customer.id, checkout.customerName, request.customer.phone, checkout.address, subtotal, codFee, total]
       );
       const orderId = orderResult.rows[0].id;
 
@@ -584,6 +598,10 @@ function createApp(options = {}) {
       return response.status(201).json({
         success: true,
         order_id: orderId,
+        subtotal,
+        cod_fee: codFee,
+        payment_method: "COD",
+        total,
         message: "COD order placed successfully!"
       });
     } catch (error) {
@@ -606,7 +624,7 @@ function createApp(options = {}) {
     }
 
     const orderResult = await db.query(
-      `SELECT id, customer_name, total, status, created_at
+      `SELECT id, customer_name, subtotal, cod_fee, payment_method, total, status, created_at
        FROM orders WHERE id = $1 AND phone = $2 LIMIT 1`,
       [orderId, phone]
     );

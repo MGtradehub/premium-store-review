@@ -99,7 +99,7 @@ class FakeDatabase {
     if (statement.startsWith("DELETE FROM customer_sessions WHERE token_hash")) {
       return this.remove("customer_sessions", row => row.token_hash === values[0]);
     }
-    if (statement.startsWith("SELECT id, customer_name, total, status, created_at FROM orders WHERE customer_id")) {
+    if (statement.startsWith("SELECT id, customer_name, subtotal, cod_fee, payment_method, total, status, created_at FROM orders WHERE customer_id")) {
       const rows = this.state.orders.filter(order => String(order.customer_id) === String(values[0])).sort((a, b) => b.id - a.id);
       return { rows: rows.map(row => ({ ...copy(row), id: String(row.id) })), rowCount: rows.length };
     }
@@ -146,9 +146,10 @@ class FakeDatabase {
       return { rows: copy(rows), rowCount: rows.length };
     }
     if (statement.startsWith("INSERT INTO orders (customer_id")) {
-      const [customer_id, customer_name, phone, address, total] = values;
+      const [customer_id, customer_name, phone, address, subtotal, cod_fee, total] = values;
       const row = {
         id: this.next.orders++, customer_id, customer_name, phone, address,
+        subtotal: String(subtotal), cod_fee: String(cod_fee), payment_method: "COD",
         total: String(total), status: "Pending", created_at: new Date().toISOString()
       };
       this.state.orders.push(row);
@@ -167,7 +168,7 @@ class FakeDatabase {
       row.stock -= quantity;
       return { rows: [{ id: row.id }], rowCount: 1 };
     }
-    if (statement.startsWith("SELECT id, customer_name, total, status, created_at FROM orders WHERE id")) {
+    if (statement.startsWith("SELECT id, customer_name, subtotal, cod_fee, payment_method, total, status, created_at FROM orders WHERE id")) {
       const [id, phone] = values;
       const row = this.state.orders.find(order => order.id === id && order.phone === phone);
       return { rows: row ? [{ ...copy(row), id: String(row.id) }] : [], rowCount: row ? 1 : 0 };
